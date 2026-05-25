@@ -1,0 +1,1191 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>タワーマンション可視化マップ (1都3県・100戸以上)</title>
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Noto+Sans+JP:wght@300;400;500;700&display=swap" rel="stylesheet">
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --panel-bg: rgba(30, 41, 59, 0.75);
+            --panel-border: rgba(255, 255, 255, 0.08);
+            --text-primary: #f8fafc;
+            --text-secondary: #94a3b8;
+            --text-muted: #64748b;
+            --accent-color: #38bdf8;
+            --accent-hover: #0ea5e9;
+            
+            /* 都県カラー */
+            --color-tokyo: #38bdf8;       /* スカイブルー */
+            --color-kanagawa: #fb923c;    /* オレンジ */
+            --color-chiba: #34d399;       /* エメラルド */
+            --color-saitama: #c084fc;     /* パープル */
+            
+            --font-main: 'Inter', 'Noto Sans JP', sans-serif;
+            --font-title: 'Outfit', 'Noto Sans JP', sans-serif;
+        }
+
+        /* ライトモードスタイル */
+        body.light-theme {
+            --bg-color: #f8fafc;
+            --panel-bg: rgba(255, 255, 255, 0.85);
+            --panel-border: rgba(0, 0, 0, 0.08);
+            --text-primary: #0f172a;
+            --text-secondary: #475569;
+            --text-muted: #94a3b8;
+            --accent-color: #0284c7;
+            --accent-hover: #0369a1;
+            
+            --color-tokyo: #0284c7;
+            --color-kanagawa: #ea580c;
+            --color-chiba: #059669;
+            --color-saitama: #7c3aed;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: var(--font-main);
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            transition: background-color 0.3s ease, color 0.3s ease;
+        }
+
+        #map {
+            flex-grow: 1;
+            height: 100%;
+            z-index: 1;
+        }
+
+        /* フローティングサイドバー */
+        .sidebar {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            bottom: 20px;
+            width: 400px;
+            z-index: 1000;
+            background: var(--panel-bg);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--panel-border);
+            border-radius: 16px;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3), 0 8px 10px -6px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+            transition: background-color 0.3s, border-color 0.3s, box-shadow 0.3s;
+        }
+
+        /* サイドバーヘッダー */
+        .sidebar-header {
+            padding: 20px;
+            border-bottom: 1px solid var(--panel-border);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .header-title-container {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .sidebar-header h1 {
+            font-family: var(--font-title);
+            font-size: 1.25rem;
+            font-weight: 700;
+            letter-spacing: -0.025em;
+        }
+
+        .theme-toggle {
+            background: none;
+            border: none;
+            color: var(--text-secondary);
+            cursor: pointer;
+            font-size: 1.2rem;
+            padding: 4px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: color 0.2s, background-color 0.2s;
+        }
+
+        .theme-toggle:hover {
+            color: var(--text-primary);
+            background-color: rgba(255, 255, 255, 0.08);
+        }
+
+        body.light-theme .theme-toggle:hover {
+            background-color: rgba(0, 0, 0, 0.05);
+        }
+
+        .subtitle {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+        }
+
+        /* スクロールエリア（コントロール＆リスト） */
+        .sidebar-scrollable {
+            flex-grow: 1;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* コントロール（フィルターセクション） */
+        .control-section {
+            padding: 20px;
+            border-bottom: 1px solid var(--panel-border);
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .filter-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .filter-label {
+            font-size: 0.8rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-secondary);
+            margin-bottom: 2px;
+        }
+
+        /* 検索入力 */
+        .search-container {
+            position: relative;
+        }
+
+        .search-input {
+            width: 100%;
+            padding: 10px 14px 10px 36px;
+            background: rgba(15, 23, 42, 0.4);
+            border: 1px solid var(--panel-border);
+            border-radius: 8px;
+            color: var(--text-primary);
+            font-family: var(--font-main);
+            font-size: 0.9rem;
+            outline: none;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+
+        body.light-theme .search-input {
+            background: rgba(255, 255, 255, 0.8);
+        }
+
+        .search-input:focus {
+            border-color: var(--accent-color);
+            box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+        }
+
+        .search-icon {
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+            pointer-events: none;
+        }
+
+        /* 都県トグルボタン */
+        .prefecture-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+        }
+
+        .pref-btn {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 12px;
+            background: rgba(15, 23, 42, 0.2);
+            border: 1px solid var(--panel-border);
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 0.85rem;
+            color: var(--text-primary);
+            font-weight: 500;
+            transition: background-color 0.2s, border-color 0.2s;
+        }
+
+        body.light-theme .pref-btn {
+            background: rgba(255, 255, 255, 0.5);
+        }
+
+        .pref-btn input[type="checkbox"] {
+            cursor: pointer;
+            accent-color: var(--accent-color);
+        }
+
+        .pref-btn.pref-tokyo { border-left: 4px solid var(--color-tokyo); }
+        .pref-btn.pref-kanagawa { border-left: 4px solid var(--color-kanagawa); }
+        .pref-btn.pref-chiba { border-left: 4px solid var(--color-chiba); }
+        .pref-btn.pref-saitama { border-left: 4px solid var(--color-saitama); }
+
+        .pref-btn:hover {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        body.light-theme .pref-btn:hover {
+            background: rgba(0, 0, 0, 0.02);
+        }
+
+        /* スライダー */
+        .range-slider-container {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .range-values {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+
+        .slider {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 6px;
+            border-radius: 3px;
+            background: rgba(15, 23, 42, 0.5);
+            outline: none;
+            margin: 8px 0;
+        }
+
+        body.light-theme .slider {
+            background: #cbd5e1;
+        }
+
+        .slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--accent-color);
+            cursor: pointer;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+            transition: transform 0.1s, background-color 0.2s;
+        }
+
+        .slider::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+            background: var(--accent-hover);
+        }
+
+        /* 物件リスト */
+        .list-section {
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            flex-grow: 1;
+        }
+
+        .list-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .list-count {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            font-weight: 500;
+        }
+
+        .condo-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-height: 400px;
+            overflow-y: auto;
+            padding-right: 4px;
+        }
+
+        /* カスタムスクロールバー */
+        .condo-list::-webkit-scrollbar,
+        .sidebar-scrollable::-webkit-scrollbar {
+            width: 6px;
+        }
+        .condo-list::-webkit-scrollbar-track,
+        .sidebar-scrollable::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .condo-list::-webkit-scrollbar-thumb,
+        .sidebar-scrollable::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 3px;
+        }
+        body.light-theme .condo-list::-webkit-scrollbar-thumb,
+        body.light-theme .sidebar-scrollable::-webkit-scrollbar-thumb {
+            background: rgba(0, 0, 0, 0.15);
+        }
+        .condo-list::-webkit-scrollbar-thumb:hover,
+        .sidebar-scrollable::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.2);
+        }
+
+        .condo-item {
+            padding: 12px;
+            background: rgba(15, 23, 42, 0.2);
+            border: 1px solid var(--panel-border);
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.2s, border-color 0.2s, transform 0.15s;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        body.light-theme .condo-item {
+            background: rgba(255, 255, 255, 0.5);
+        }
+
+        .condo-item:hover {
+            background: rgba(255, 255, 255, 0.05);
+            border-color: rgba(255, 255, 255, 0.15);
+            transform: translateY(-1px);
+        }
+
+        body.light-theme .condo-item:hover {
+            background: rgba(0, 0, 0, 0.02);
+            border-color: rgba(0, 0, 0, 0.12);
+        }
+
+        .condo-item.active {
+            border-color: var(--accent-color);
+            background: rgba(56, 189, 248, 0.1);
+        }
+
+        body.light-theme .condo-item.active {
+            background: rgba(2, 132, 199, 0.08);
+        }
+
+        .condo-item-title {
+            font-size: 0.85rem;
+            font-weight: 600;
+            line-height: 1.3;
+            color: var(--text-primary);
+        }
+
+        .condo-item-meta {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            margin-top: 2px;
+        }
+
+        .condo-badge {
+            font-family: var(--font-title);
+            font-size: 0.75rem;
+            font-weight: 700;
+            color: var(--accent-color);
+            background: rgba(56, 189, 248, 0.15);
+            padding: 2px 6px;
+            border-radius: 4px;
+        }
+
+        body.light-theme .condo-badge {
+            background: rgba(2, 132, 199, 0.12);
+        }
+
+        .condo-item-pref {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .dot-tokyo { background-color: var(--color-tokyo); }
+        .dot-kanagawa { background-color: var(--color-kanagawa); }
+        .dot-chiba { background-color: var(--color-chiba); }
+        .dot-saitama { background-color: var(--color-saitama); }
+
+        /* 右上フローティング統計パネル */
+        .stats-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 1000;
+            background: var(--panel-bg);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--panel-border);
+            border-radius: 12px;
+            padding: 16px 20px;
+            display: grid;
+            grid-template-columns: repeat(4, auto);
+            gap: 24px;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.2);
+            transition: background-color 0.3s, border-color 0.3s;
+        }
+
+        .stat-item {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        .stat-val {
+            font-family: var(--font-title);
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            line-height: 1.1;
+        }
+
+        .stat-val span {
+            font-size: 0.8rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+            margin-left: 2px;
+        }
+
+        .stat-lbl {
+            font-size: 0.7rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-top: 4px;
+        }
+
+        .stat-max-name {
+            font-size: 0.85rem;
+            font-weight: 600;
+            max-width: 180px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            color: var(--text-primary);
+        }
+
+        /* レジェンド（凡例）パネル - 右下 */
+        .legend-panel {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            z-index: 1000;
+            background: var(--panel-bg);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--panel-border);
+            border-radius: 12px;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.2);
+            font-size: 0.8rem;
+            transition: background-color 0.3s, border-color 0.3s;
+        }
+
+        .legend-title {
+            font-weight: 600;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            font-size: 0.7rem;
+            letter-spacing: 0.05em;
+        }
+
+        .legend-list {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: var(--text-primary);
+        }
+
+        .legend-circle {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+
+        body.light-theme .legend-circle {
+            border: 1px solid rgba(0,0,0,0.1);
+        }
+
+        .legend-scale-container {
+            border-top: 1px solid var(--panel-border);
+            padding-top: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        /* バブルサイズ調整コントローラー */
+        .bubble-scale-control {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            justify-content: space-between;
+        }
+
+        .bubble-scale-control span {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+        }
+
+        .scale-slider {
+            -webkit-appearance: none;
+            width: 80px;
+            height: 4px;
+            border-radius: 2px;
+            background: rgba(15, 23, 42, 0.5);
+            outline: none;
+        }
+
+        body.light-theme .scale-slider {
+            background: #cbd5e1;
+        }
+
+        .scale-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--accent-color);
+            cursor: pointer;
+        }
+
+        /* ポップアップのスタイリング */
+        .leaflet-popup-content-wrapper {
+            background: var(--panel-bg) !important;
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            color: var(--text-primary) !important;
+            border: 1px solid var(--panel-border);
+            border-radius: 12px !important;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.3) !important;
+            padding: 4px;
+        }
+
+        .leaflet-popup-tip {
+            background: var(--panel-bg) !important;
+            border: 1px solid var(--panel-border);
+        }
+
+        .popup-container {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding: 4px;
+            max-width: 280px;
+        }
+
+        .popup-header {
+            border-bottom: 1px solid var(--panel-border);
+            padding-bottom: 6px;
+        }
+
+        .popup-title {
+            font-size: 0.95rem;
+            font-weight: 700;
+            line-height: 1.3;
+            color: var(--text-primary);
+        }
+
+        .popup-units {
+            font-family: var(--font-title);
+            font-size: 0.85rem;
+            font-weight: 700;
+            color: var(--accent-color);
+            margin-top: 2px;
+        }
+
+        .popup-body {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+        }
+
+        .popup-row {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .popup-row-lbl {
+            font-size: 0.65rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-transform: uppercase;
+        }
+
+        .popup-row-val {
+            line-height: 1.3;
+        }
+
+        .popup-footer {
+            margin-top: 6px;
+            display: flex;
+            justify-content: flex-end;
+        }
+
+        .popup-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            background: var(--accent-color);
+            color: #0f172a !important;
+            padding: 4px 10px;
+            border-radius: 6px;
+            text-decoration: none;
+            font-size: 0.75rem;
+            font-weight: 600;
+            transition: background-color 0.2s;
+        }
+
+        body.light-theme .popup-btn {
+            color: #ffffff !important;
+        }
+
+        .popup-btn:hover {
+            background: var(--accent-hover);
+        }
+
+        /* レスポンシブ対応 */
+        @media (max-width: 768px) {
+            body {
+                flex-direction: column;
+            }
+            .sidebar {
+                position: relative;
+                top: 0;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                width: 100%;
+                height: 50vh;
+                border-radius: 0;
+                border: none;
+                border-bottom: 1px solid var(--panel-border);
+            }
+            #map {
+                height: 50vh;
+            }
+            .stats-panel {
+                top: 52vh;
+                right: 10px;
+                left: 10px;
+                grid-template-columns: repeat(4, 1fr);
+                gap: 10px;
+                padding: 10px;
+            }
+            .stat-val {
+                font-size: 1.1rem;
+            }
+            .stat-max-name {
+                max-width: 80px;
+            }
+            .legend-panel {
+                display: none; /* スマホでは凡例非表示 */
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- フローティングサイドバー -->
+    <div class="sidebar">
+        <!-- ヘッダー -->
+        <div class="sidebar-header">
+            <div class="header-title-container">
+                <h1>タワマン可視化マップ</h1>
+                <button class="theme-toggle" id="theme-toggle-btn" title="テーマ切り替え">
+                    <!-- 月アイコン (ダークモード中) -->
+                    <svg id="theme-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+                        <path d="M6 .278a.77.77 0 0 1 .08.858 7.2 7.2 0 0 0-.8 3.86 7.2 7.2 0 0 0 7.2 7.2 7.2 7.2 0 0 0 3.86-.8.77.77 0 0 1 .858.08.77.77 0 0 1 .06.975 8 8 0 1 1-11.314-11.315.77.77 0 0 1 .975.06zm.526 2.116A6.98 6.98 0 0 0 6 7.23a6.98 6.98 0 0 0 4.836 6.63A7.03 7.03 0 0 1 8 14.5a6.5 6.5 0 1 1-1.474-12.106z"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="subtitle">1都3県 / 総戸数100戸以上</div>
+        </div>
+
+        <!-- スクロール部 -->
+        <div class="sidebar-scrollable">
+            <!-- フィルター部 -->
+            <div class="control-section">
+                <!-- 検索入力 -->
+                <div class="filter-group">
+                    <span class="filter-label">物件検索</span>
+                    <div class="search-container">
+                        <svg class="search-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+                            <path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001q.044.06.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1 1 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0"/>
+                        </svg>
+                        <input type="text" id="search-box" class="search-input" placeholder="物件名・住所・最寄り駅で検索...">
+                    </div>
+                </div>
+
+                <!-- 都県選択 -->
+                <div class="filter-group">
+                    <span class="filter-label">エリア選択</span>
+                    <div class="prefecture-grid">
+                        <label class="pref-btn pref-tokyo">
+                            <input type="checkbox" id="check-tokyo" checked> 東京都
+                        </label>
+                        <label class="pref-btn pref-kanagawa">
+                            <input type="checkbox" id="check-kanagawa" checked> 神奈川県
+                        </label>
+                        <label class="pref-btn pref-chiba">
+                            <input type="checkbox" id="check-chiba" checked> 千葉県
+                        </label>
+                        <label class="pref-btn pref-saitama">
+                            <input type="checkbox" id="check-saitama" checked> 埼玉県
+                        </label>
+                    </div>
+                </div>
+
+                <!-- 戸数スライダー -->
+                <div class="filter-group range-slider-container">
+                    <div class="range-values">
+                        <span class="filter-label">最小総戸数</span>
+                        <span id="slider-val" style="font-weight: 700; color: var(--accent-color);">100戸</span>
+                    </div>
+                    <input type="range" id="units-slider" class="slider" min="100" max="1500" step="50" value="100">
+                </div>
+            </div>
+
+            <!-- リスト部 -->
+            <div class="list-section">
+                <div class="list-header">
+                    <span class="filter-label">物件リスト</span>
+                    <span id="list-count" class="list-count">0 件</span>
+                </div>
+                <div id="condo-list" class="condo-list">
+                    <!-- 動的挿入 -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 右上フローティング統計パネル -->
+    <div class="stats-panel">
+        <div class="stat-item" style="border-right: 1px solid var(--panel-border); padding-right: 16px;">
+            <div id="stat-count" class="stat-val">0<span>棟</span></div>
+            <div class="stat-lbl">表示物件数</div>
+        </div>
+        <div class="stat-item" style="border-right: 1px solid var(--panel-border); padding-right: 16px;">
+            <div id="stat-total-units" class="stat-val font-title">0<span>戸</span></div>
+            <div class="stat-lbl">合計戸数</div>
+        </div>
+        <div class="stat-item" style="border-right: 1px solid var(--panel-border); padding-right: 16px;">
+            <div id="stat-avg-units" class="stat-val font-title">0<span>戸</span></div>
+            <div class="stat-lbl">平均戸数</div>
+        </div>
+        <div class="stat-item">
+            <div id="stat-max-name" class="stat-max-name">—</div>
+            <div id="stat-max-val" style="font-size: 0.75rem; color: var(--accent-color); font-weight: 700; margin-top: 1px;">0戸</div>
+            <div class="stat-lbl">最大規模</div>
+        </div>
+    </div>
+
+    <!-- 右下フローティング凡例パネル -->
+    <div class="legend-panel">
+        <div class="legend-title">凡例・設定</div>
+        <div class="legend-list">
+            <div class="legend-item">
+                <span class="legend-circle" style="background: rgba(56, 189, 248, 0.6); border-color: var(--color-tokyo);"></span>
+                <span>東京都</span>
+            </div>
+            <div class="legend-item">
+                <span class="legend-circle" style="background: rgba(251, 146, 60, 0.6); border-color: var(--color-kanagawa);"></span>
+                <span>神奈川県</span>
+            </div>
+            <div class="legend-item">
+                <span class="legend-circle" style="background: rgba(52, 211, 153, 0.6); border-color: var(--color-chiba);"></span>
+                <span>千葉県</span>
+            </div>
+            <div class="legend-item">
+                <span class="legend-circle" style="background: rgba(192, 132, 252, 0.6); border-color: var(--color-saitama);"></span>
+                <span>埼玉県</span>
+            </div>
+        </div>
+        
+        <!-- バブルサイズスケール -->
+        <div class="legend-scale-container">
+            <div class="bubble-scale-control">
+                <span>バブルサイズ</span>
+                <input type="range" id="scale-slider" class="scale-slider" min="0.1" max="1.5" step="0.05" value="0.5">
+            </div>
+        </div>
+    </div>
+
+    <!-- マップ描画エリア -->
+    <div id="map"></div>
+
+    <!-- Leaflet.js JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    
+    <!-- 地図データファイル (generate_map.pyで出力) -->
+    <script src="map_data.js"></script>
+
+    <script>
+        // DOM要素の取得
+        const searchBox = document.getElementById('search-box');
+        const checkTokyo = document.getElementById('check-tokyo');
+        const checkKanagawa = document.getElementById('check-kanagawa');
+        const checkChiba = document.getElementById('check-chiba');
+        const checkSaitama = document.getElementById('check-saitama');
+        const unitsSlider = document.getElementById('units-slider');
+        const sliderValLabel = document.getElementById('slider-val');
+        const condoListContainer = document.getElementById('condo-list');
+        const scaleSlider = document.getElementById('scale-slider');
+        
+        const statCount = document.getElementById('stat-count');
+        const statTotalUnits = document.getElementById('stat-total-units');
+        const statAvgUnits = document.getElementById('stat-avg-units');
+        const statMaxName = document.getElementById('stat-max-name');
+        const statMaxVal = document.getElementById('stat-max-val');
+        const listCountLabel = document.getElementById('list-count');
+        
+        const themeToggleBtn = document.getElementById('theme-toggle-btn');
+        const themeIcon = document.getElementById('theme-icon');
+
+        // マップの初期化（東京中心）
+        const map = L.map('map', {
+            zoomControl: false // ズームコントロールは右下に配置するため一旦無効化
+        }).setView([35.681236, 139.767125], 11);
+
+        // ズームコントロールを右下に設置
+        L.control.zoom({
+            position: 'bottomright'
+        }).addTo(map);
+
+        // タイルレイヤーの設定
+        const tilesDark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+            subdomains: 'abcd',
+            maxZoom: 20
+        });
+
+        const tilesLight = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+            subdomains: 'abcd',
+            maxZoom: 20
+        });
+
+        // デフォルトはダークテーマ
+        tilesDark.addTo(map);
+
+        // テーマのトグル処理
+        themeToggleBtn.addEventListener('click', () => {
+            const isLightTheme = document.body.classList.toggle('light-theme');
+            if (isLightTheme) {
+                map.removeLayer(tilesDark);
+                tilesLight.addTo(map);
+                themeIcon.innerHTML = `
+                    <!-- 太陽アイコン -->
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+                        <path d="M8 11a3 3 0 1 1 0-6 3 3 0 0 1 0 6m0 1a4 4 0 1 0 0-8 4 4 0 0 0 0 8M8 0a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-1 0v-2A.5.5 0 0 1 8 0m0 13a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-1 0v-2A.5.5 0 0 1 8 13m8-5a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1 0-1h2a.5.5 0 0 1 .5.5M3 8a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1 0-1h2A.5.5 0 0 1 3 8m10.657-5.657a.5.5 0 0 1 0 .707l-1.414 1.415a.5.5 0 1 1-.707-.708l1.414-1.414a.5.5 0 0 1 .707 0m-9.193 9.193a.5.5 0 0 1 0 .707L3.05 13.657a.5.5 0 0 1-.707-.707l1.414-1.414a.5.5 0 0 1 .707 0m9.193 2.121a.5.5 0 0 1-.707 0l-1.414-1.414a.5.5 0 0 1 .707-.707l1.414 1.414a.5.5 0 0 1 0 .707M4.464 4.465a.5.5 0 0 1-.707 0L2.343 3.05a.5.5 0 1 1 .707-.707l1.414 1.414a.5.5 0 0 1 0 .708"/>
+                    </svg>
+                `;
+            } else {
+                map.removeLayer(tilesLight);
+                tilesDark.addTo(map);
+                themeIcon.innerHTML = `
+                    <!-- 月アイコン -->
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+                        <path d="M6 .278a.77.77 0 0 1 .08.858 7.2 7.2 0 0 0-.8 3.86 7.2 7.2 0 0 0 7.2 7.2 7.2 7.2 0 0 0 3.86-.8.77.77 0 0 1 .858.08.77.77 0 0 1 .06.975 8 8 0 1 1-11.314-11.315.77.77 0 0 1 .975.06zm.526 2.116A6.98 6.98 0 0 0 6 7.23a6.98 6.98 0 0 0 4.836 6.63A7.03 7.03 0 0 1 8 14.5a6.5 6.5 0 1 1-1.474-12.106z"/>
+                    </svg>
+                `;
+            }
+        });
+
+        // 都県ごとの配色スタイル設定
+        function getPrefColor(prefName) {
+            const isLight = document.body.classList.contains('light-theme');
+            switch (prefName) {
+                case '東京都': return isLight ? '#0284c7' : '#38bdf8';
+                case '神奈川県': return isLight ? '#ea580c' : '#fb923c';
+                case '千葉県': return isLight ? '#059669' : '#34d399';
+                case '埼玉県': return isLight ? '#7c3aed' : '#c084fc';
+                default: return '#94a3b8';
+            }
+        }
+
+        // バブルサイズ計算 (戸数の平方根をベースに)
+        function getRadius(units, scale) {
+            return Math.sqrt(units) * scale;
+        }
+
+        // 地図上のレイヤーグループ
+        const markerGroup = L.layerGroup().addTo(map);
+        let activeItemId = null; // 現在選択中の物件ID
+
+        // マップデータとマーカーの紐付けリスト
+        let activeMarkers = [];
+
+        // 詳細ポップアップのHTMLコンテンツを作成
+        function createPopupContent(item) {
+            const stationHtml = item.station ? `<div class="popup-row"><span class="popup-row-lbl">最寄り駅</span><span class="popup-row-val">${item.station.replace(/\n/g, '<br>')}</span></div>` : '';
+            const constructionHtml = item.construction ? `<div class="popup-row"><span class="popup-row-lbl">施工会社</span><span class="popup-row-val">${item.construction}</span></div>` : '';
+            const managementHtml = item.management ? `<div class="popup-row"><span class="popup-row-lbl">管理会社</span><span class="popup-row-val">${item.management}</span></div>` : '';
+            const floorsHtml = item.floors ? `<div class="popup-row"><span class="popup-row-lbl">階数</span><span class="popup-row-val">${item.floors}</span></div>` : '';
+            const completionHtml = item.completion ? `<div class="popup-row"><span class="popup-row-lbl">竣工</span><span class="popup-row-val">${item.completion}</span></div>` : '';
+            
+            return `
+                <div class="popup-container">
+                    <div class="popup-header">
+                        <div class="popup-title">${item.name}</div>
+                        <div class="popup-units">${item.total_units.toLocaleString()} 戸</div>
+                    </div>
+                    <div class="popup-body">
+                        <div class="popup-row"><span class="popup-row-lbl">所在地</span><span class="popup-row-val">${item.address}</span></div>
+                        ${floorsHtml}
+                        ${completionHtml}
+                        ${stationHtml}
+                        ${constructionHtml}
+                        ${managementHtml}
+                    </div>
+                    <div class="popup-footer">
+                        ${item.map_url ? `<a href="${item.map_url}" target="_blank" class="popup-btn">
+                            Googleマップで開く
+                            <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" fill="currentColor" viewBox="0 0 16 16">
+                                <path fill-rule="evenodd" d="M8.636 3.5a.5.5 0 0 0-.5-.5H1.5A1.5 1.5 0 0 0 0 4.5v10A1.5 1.5 0 0 0 1.5 16h10a1.5 1.5 0 0 0 1.5-1.5V7.864a.5.5 0 0 0-1 0V14.5a.5.5 0 0 1-.5.5h-10a.5.5 0 0 1-.5-.5v-10a.5.5 0 0 1 .5-.5h6.636a.5.5 0 0 0 .5-.5"/>
+                                <path fill-rule="evenodd" d="M16 .5a.5.5 0 0 0-.5-.5h-5a.5.5 0 0 0 0 1h3.793L6.146 9.146a.5.5 0 1 0 .708.708L15 1.707V5.5a.5.5 0 0 0 1 0z"/>
+                            </svg>
+                        </a>` : ''}
+                    </div>
+                </div>
+            `;
+        }
+
+        // 物件情報のフィルタリングと再描画
+        function updateMap() {
+            // 現在のフィルター値
+            const searchText = searchBox.value.toLowerCase().trim();
+            const filterTokyo = checkTokyo.checked;
+            const filterKanagawa = checkKanagawa.checked;
+            const filterChiba = checkChiba.checked;
+            const filterSaitama = checkSaitama.checked;
+            const minUnits = parseInt(unitsSlider.value);
+            const sizeScale = parseFloat(scaleSlider.value);
+
+            // 表示する都県のセット
+            const allowedPrefs = new Set();
+            if (filterTokyo) allowedPrefs.add('東京都');
+            if (filterKanagawa) allowedPrefs.add('神奈川県');
+            if (filterChiba) allowedPrefs.add('千葉県');
+            if (filterSaitama) allowedPrefs.add('埼玉県');
+
+            // フィルター適用
+            const filteredData = towerCondosData.filter(item => {
+                // エリアフィルター
+                if (!allowedPrefs.has(item.prefecture)) return false;
+                
+                // 戸数フィルター
+                if (item.total_units < minUnits) return false;
+                
+                // キーワードフィルター (名前, 住所, 最寄り駅, 施工, 管理)
+                if (searchText) {
+                    const matchName = item.name.toLowerCase().includes(searchText);
+                    const matchAddr = item.address.toLowerCase().includes(searchText);
+                    const matchStation = item.station && item.station.toLowerCase().includes(searchText);
+                    const matchConst = item.construction && item.construction.toLowerCase().includes(searchText);
+                    const matchMgmt = item.management && item.management.toLowerCase().includes(searchText);
+                    if (!matchName && !matchAddr && !matchStation && !matchConst && !matchMgmt) return false;
+                }
+                
+                return true;
+            });
+
+            // 地図上の古いマーカーを全削除
+            markerGroup.clearLayers();
+            activeMarkers = [];
+
+            // リストの初期化
+            condoListContainer.innerHTML = '';
+
+            // 統計情報用の変数
+            let totalUnitsCount = 0;
+            let maxUnitsItem = null;
+
+            // マーカー・リストアイテムの配置
+            filteredData.forEach((item, index) => {
+                const prefColor = getPrefColor(item.prefecture);
+                const radius = getRadius(item.total_units, sizeScale);
+
+                // マーカーの作成
+                const marker = L.circleMarker([item.lat, item.lng], {
+                    radius: radius,
+                    fillColor: prefColor,
+                    fillOpacity: 0.5,
+                    color: prefColor,
+                    weight: 1.5,
+                    opacity: 0.85
+                });
+
+                // マーカーに情報を紐付け
+                marker.condoData = item;
+                marker.condoId = index;
+
+                // ツールチップ設定
+                marker.bindTooltip(`<strong>${item.name}</strong><br>${item.total_units.toLocaleString()} 戸`, {
+                    direction: 'top',
+                    opacity: 0.9,
+                    offset: [0, -radius]
+                });
+
+                // ポップアップ設定
+                marker.bindPopup(createPopupContent(item), {
+                    offset: [0, -radius]
+                });
+
+                // クリック時アクション
+                marker.on('click', () => {
+                    selectCondoItem(index, false);
+                });
+
+                markerGroup.addLayer(marker);
+                activeMarkers.push({ id: index, marker: marker, data: item });
+
+                // リストアイテムの追加
+                const itemDiv = document.createElement('div');
+                itemDiv.className = `condo-item ${activeItemId === index ? 'active' : ''}`;
+                itemDiv.id = `list-item-${index}`;
+                
+                let prefClass = 'dot-tokyo';
+                if (item.prefecture === '神奈川県') prefClass = 'dot-kanagawa';
+                else if (item.prefecture === '千葉県') prefClass = 'dot-chiba';
+                else if (item.prefecture === '埼玉県') prefClass = 'dot-saitama';
+
+                itemDiv.innerHTML = `
+                    <div class="condo-item-title">${item.name}</div>
+                    <div class="condo-item-meta">
+                        <span class="condo-item-pref">
+                            <span class="dot ${prefClass}"></span>
+                            ${item.prefecture} ${item.city || ''}
+                        </span>
+                        <span class="condo-badge">${item.total_units.toLocaleString()}戸</span>
+                    </div>
+                `;
+
+                itemDiv.addEventListener('click', () => {
+                    selectCondoItem(index, true);
+                });
+
+                condoListContainer.appendChild(itemDiv);
+
+                // 統計集計
+                totalUnitsCount += item.total_units;
+                if (!maxUnitsItem || item.total_units > maxUnitsItem.total_units) {
+                    maxUnitsItem = item;
+                }
+            });
+
+            // 統計情報の更新表示
+            const count = filteredData.length;
+            statCount.innerHTML = `${count}<span>棟</span>`;
+            statTotalUnits.innerHTML = `${totalUnitsCount.toLocaleString()}<span>戸</span>`;
+            statAvgUnits.innerHTML = `${count > 0 ? Math.round(totalUnitsCount / count).toLocaleString() : 0}<span>戸</span>`;
+            
+            if (maxUnitsItem) {
+                statMaxName.innerText = maxUnitsItem.name;
+                statMaxName.title = maxUnitsItem.name;
+                statMaxVal.innerText = `${maxUnitsItem.total_units.toLocaleString()}戸`;
+            } else {
+                statMaxName.innerText = '—';
+                statMaxVal.innerText = '0戸';
+            }
+
+            listCountLabel.innerText = `${count} 件`;
+        }
+
+        // リスト選択時、またはマップクリック時の同調スクロールとズーム
+        function selectCondoItem(id, panTo = true) {
+            // リストの選択切り替え
+            const oldActive = document.querySelector('.condo-item.active');
+            if (oldActive) oldActive.classList.remove('active');
+            
+            activeItemId = id;
+            const targetListItem = document.getElementById(`list-item-${id}`);
+            if (targetListItem) {
+                targetListItem.classList.add('active');
+                targetListItem.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+
+            // 地図上の連動
+            const matched = activeMarkers.find(m => m.id === id);
+            if (matched) {
+                const marker = matched.marker;
+                
+                if (panTo) {
+                    // マップを移動させてポップアップを開く
+                    map.setView(marker.getLatLng(), Math.max(map.getZoom(), 14), {
+                        animate: true,
+                        duration: 0.5
+                    });
+                    
+                    // アニメーション完了後に少し遅延してポップアップを開く
+                    setTimeout(() => {
+                        marker.openPopup();
+                    }, 500);
+                } else {
+                    marker.openPopup();
+                }
+            }
+        }
+
+        // イベントリスナーの登録
+        searchBox.addEventListener('input', updateMap);
+        checkTokyo.addEventListener('change', updateMap);
+        checkKanagawa.addEventListener('change', updateMap);
+        checkChiba.addEventListener('change', updateMap);
+        checkSaitama.addEventListener('change', updateMap);
+        
+        unitsSlider.addEventListener('input', () => {
+            sliderValLabel.innerText = `${unitsSlider.value}戸`;
+            updateMap();
+        });
+
+        scaleSlider.addEventListener('input', updateMap);
+
+        // 初回ロード時のマップ描画
+        updateMap();
+    </script>
+</body>
+</html>

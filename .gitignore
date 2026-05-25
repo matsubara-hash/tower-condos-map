@@ -1,0 +1,7 @@
+# すべてのファイルをデフォルトで無視（認証情報の漏洩防止）
+*
+
+# 以下の公開用ファイルのみGitの追跡対象に設定
+!tower_condos_map.html
+!map_data.js
+!.gitignore
